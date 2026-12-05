@@ -209,6 +209,43 @@ to take the call?" in the same breath is one turn, not a menu. The code asks
 once, re-asks once, and treats anything unclear as *no* — never as *yes*, because
 a wrong *yes* connects a caller to someone who did not agree.
 
+## Speech-to-speech variant (Inworld Realtime)
+
+The same transfer works with a speech-to-speech agent instead of a text LLM:
+jambonz's `llm` verb bridges the call to Inworld Realtime
+(`groq/openai/gpt-oss-120b` with `reasoning.effort=LOW`, TTS-2 Flash), and the
+briefing is pre-rendered by the worker through the Inworld TTS REST API. Full
+write-up, code sketches and the traps: [docs/s2s.md](docs/s2s.md).
+
+Measured as *caller stops speaking → first audio out* (jambonz reports
+`latency.first_audio_ms` itself):
+
+| stack | n | median | min | max |
+|---|---|---|---|---|
+| jambonz + Inworld S2S, production prompt | 5 | 307 ms | 294 | 367 |
+| jambonz + Inworld S2S, lab prompt | 5 | 323 ms | 289 | 694 |
+| LiveKit + Pipecat, same model | 21 | 298 ms | 278 | 660 |
+
+Cost per call minute on the Inworld Creator plan (TTS-2 Flash $10/1M chars,
+STT 1 $0.10/hour, LLM from $0.07/1M input tokens):
+
+| item | assumption | USD |
+|---|---|---|
+| TTS-2 Flash | 500 characters per minute | 0.0050 |
+| STT 1 | one minute of audio | 0.0017 |
+| gpt-oss-120b | ~5,600 in / ~320 out (8 turns) | ~0.0005 |
+| **total** | | **~0.72 US¢/min** |
+
+Three things that cost an evening, all in `docs/s2s.md`:
+
+1. **Never send the transfer verb from the WebSocket session** — the session
+   closes, jambonz kills the parked task (`runWarmParked: transfer task killed`),
+   the human's phone never rings. Return the verbs from an HTTP app instead.
+2. **Keep the `+` in the dialled number** — Easybell answers `404` to the bare
+   national form and never places the call.
+3. **Guard the transfer tool** — asked for the time of day, the model called
+   `weiterleiten` on its own. Only execute it when the caller asked for a human.
+
 ## Scope
 
 Reference implementation, not a product: pending approvals and conversation

@@ -246,6 +246,39 @@ Three things that cost an evening, all in `docs/s2s.md`:
 3. **Guard the transfer tool** — asked for the time of day, the model called
    `weiterleiten` on its own. Only execute it when the caller asked for a human.
 
+## Pre-render the briefing
+
+TTS in the confirm hook is the one place where a failure is silent: the human
+hears nothing, the caller stays parked, and no log line says why. Render the
+briefing once, cache it by hash, serve it as a file — the hook then returns
+`play` instead of `say`, with no synthesizer in the critical path:
+
+```js
+async function briefFile(text) {
+  const hash = sha1(text).slice(0, 16);
+  const file = `/opt/worker/briefs/${hash}.mp3`;
+  if (!exists(file)) {                       // one TTS request per unique text
+    const r = await fetch('https://api.inworld.ai/tts/v1/voice', { … });
+    writeFileSync(file, Buffer.from((await r.json()).audioContent, 'base64'));
+  }
+  return `${PUBLIC_BASE}/briefs/${hash}.mp3`;
+}
+```
+
+Start the render while the human's phone is still ringing (`prefetchBrief` on
+the caller's transcript), so the file is ready before the human picks up. The
+confirm hook then only returns files:
+
+```
+POST /confirm → [ {verb:'play',   url:[intro, brief, outro]},
+                  {verb:'gather', input:['digits'], numDigits:1, actionHook:'/confirm-done'} ]
+```
+
+Two things this buys: the briefing cannot fail on a synthesizer hiccup at the
+worst possible moment, and it cannot fail on text parsing either — a file has no
+colon to be mistaken for a URL scheme. The speech-to-speech variant in
+[docs/s2s.md](docs/s2s.md) implements exactly this.
+
 ## Scope
 
 Reference implementation, not a product: pending approvals and conversation
